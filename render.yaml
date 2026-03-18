@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: leettrack-backend
+    env: docker
+    dockerfilePath: Dockerfile
+    plan: free
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: MONGO_URI
+        sync: false # You must set this manually in the Render dashboard!
+      - key: DB_NAME
+        value: leettrack
