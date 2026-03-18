@@ -32,7 +32,6 @@ public class SyncController extends BaseController {
             String userName = body.get("userName").asText();
 
             submissionService.syncSubmissions(userName);
-
             sendJsonResponse(exchange, 200,
                     ApiResponse.success("Manual sync completed"));
 
