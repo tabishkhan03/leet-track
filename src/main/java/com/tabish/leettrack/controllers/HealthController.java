@@ -1,23 +1,17 @@
 package com.tabish.leettrack.controllers;
 
 import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
+import com.tabish.leettrack.model.ApiResponse;
 
 import java.io.IOException;
-import java.io.OutputStream;
 
-public class HealthController implements HttpHandler {
+public class HealthController extends BaseController {
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
 
-        String response = "{\"status\":\"UP\"}";
+        if (!requireGet(exchange)) return;
 
-        exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(200, response.getBytes().length);
-
-        OutputStream os = exchange.getResponseBody();
-        os.write(response.getBytes());
-        os.close();
+        sendJsonResponse(exchange, 200, ApiResponse.success("UP"));
     }
 }

@@ -1,76 +1,50 @@
 package com.tabish.leettrack.controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
+import com.tabish.leettrack.model.ApiResponse;
 import com.tabish.leettrack.model.Submission;
-import com.tabish.leettrack.service.SubmissionService;
+import com.tabish.leettrack.service.DashboardService;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-public class DashboardController implements HttpHandler {
+public class DashboardController extends BaseController {
 
-    private final SubmissionService submissionService;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final DashboardService dashboardService;
 
-    public DashboardController(SubmissionService submissionService) {
-        this.submissionService = submissionService;
+    public DashboardController(DashboardService dashboardService) {
+        this.dashboardService = dashboardService;
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
 
-        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-            sendResponse(exchange, 405,
-                    "{\"status\":\"error\",\"message\":\"Method Not Allowed\"}");
-            return;
-        }
+        if (!requirePost(exchange)) return;
 
-        try (InputStream is = exchange.getRequestBody()) {
-
-            JsonNode body = mapper.readTree(is);
+        try {
+            JsonNode body = parseRequestBody(exchange);
 
             if (body == null || body.get("userName") == null) {
-                sendResponse(exchange, 400,
-                        "{\"status\":\"error\",\"message\":\"userName is required\"}");
+                sendJsonResponse(exchange, 400,
+                        ApiResponse.error("userName is required"));
                 return;
             }
 
             String userName = body.get("userName").asText();
-            int page = body.get("page").asInt();
-            int size = body.get("size").asInt();
+
+            int page = body.has("page") ? body.get("page").asInt(1) : 1;
+            int size = body.has("size") ? body.get("size").asInt(20) : 20;
 
             List<Submission> result =
-                    submissionService.getAllSubmissions(userName, page, size);
+                    dashboardService.getSubmissions(userName, page, size);
 
-            String json = mapper.writeValueAsString(result);
-
-            sendResponse(exchange, 200, json);
+            sendJsonResponse(exchange, 200,
+                    ApiResponse.success("Submissions retrieved", result));
 
         } catch (Exception e) {
-            sendResponse(exchange, 500,
-                    "{\"status\":\"error\",\"message\":\"" + e.getMessage() + "\"}");
-        }
-    }
-
-    private void sendResponse(HttpExchange exchange,
-                              int statusCode,
-                              String response) throws IOException {
-
-        exchange.getResponseHeaders()
-                .add("Content-Type", "application/json");
-
-        byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
-
-        exchange.sendResponseHeaders(statusCode, bytes.length);
-
-        try (OutputStream os = exchange.getResponseBody()) {
-            os.write(bytes);
+            sendJsonResponse(exchange, 500,
+                    ApiResponse.error("Internal server error"));
         }
     }
 }

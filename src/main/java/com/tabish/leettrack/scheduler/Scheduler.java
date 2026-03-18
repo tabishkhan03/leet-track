@@ -1,8 +1,8 @@
 package com.tabish.leettrack.scheduler;
 
 import com.tabish.leettrack.model.User;
-import com.tabish.leettrack.repository.UserRepository;
 import com.tabish.leettrack.service.SubmissionService;
+import com.tabish.leettrack.service.UserService;
 
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -12,13 +12,14 @@ import java.util.concurrent.TimeUnit;
 public class Scheduler {
 
     private final SubmissionService submissionService;
-    private final UserRepository userRepository;
+    private final UserService userService;
 
-    private final ScheduledExecutorService scheduler= Executors.newScheduledThreadPool(1);
+    private final ScheduledExecutorService scheduler =
+            Executors.newScheduledThreadPool(1);
 
-    public Scheduler(SubmissionService submissionService, UserRepository userRepository){
-        this.submissionService=submissionService;
-        this.userRepository=userRepository;
+    public Scheduler(SubmissionService submissionService, UserService userService) {
+        this.submissionService = submissionService;
+        this.userService = userService;
     }
 
     public void start() {
@@ -28,8 +29,7 @@ public class Scheduler {
                     try {
                         System.out.println("Scheduler running...");
 
-                        List<User> activeUsers =
-                                userRepository.getAllActiveUsers();
+                        List<User> activeUsers = userService.getAllActiveUsers();
 
                         if (activeUsers.isEmpty()) {
                             System.out.println("No active users found.");
@@ -44,7 +44,7 @@ public class Scheduler {
                                 Thread.sleep(1500);
 
                             } catch (Exception e) {
-                                System.out.println("Failed to sync user: " + user.getId());
+                                System.err.println("Failed to sync user: " + user.getId());
                                 e.printStackTrace();
                             }
                         }
@@ -58,5 +58,4 @@ public class Scheduler {
                 TimeUnit.HOURS
         );
     }
-
 }

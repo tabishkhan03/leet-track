@@ -5,7 +5,6 @@ import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.IndexOptions;
 import com.tabish.leettrack.model.Submission;
 import org.bson.Document;
-import org.bson.types.ObjectId;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -21,21 +20,23 @@ public class SubmissionRepository {
         this.collection = database.getCollection("submissions");
         createIndexes();
     }
+
     private void createIndexes() {
 
         // Unique solve event
         collection.createIndex(
-                new Document("userName",1)
+                new Document("userName", 1)
                         .append("titleSlug", 1)
                         .append("timestamp", 1),
                 new IndexOptions().unique(true)
         );
 
         // For fast revision queries
-        collection.createIndex(new Document("userName",1).append("timestamp", 1));
+        collection.createIndex(
+                new Document("userName", 1).append("timestamp", 1)
+        );
     }
 
-    //  Inserting the submissions into the database
     public void saveSubmission(Submission submission) {
 
         Document doc = new Document("userName", submission.getUserName())
@@ -45,33 +46,6 @@ public class SubmissionRepository {
                 .append("language", submission.getLanguage());
 
         collection.insertOne(doc);
-    }
-
-    //  getting problem details solved between the date range
-    public List<Submission> findBetween(String userName, Date start, Date end) {
-
-        List<Submission> results = new ArrayList<>();
-
-        for (Document doc : collection.find(
-                and(
-                        eq("userName", userName),
-                        gte("timestamp", start),
-                        lte("timestamp", end)
-                )
-        )) {
-
-            Submission submission = new Submission();
-            submission.setId(doc.getObjectId("_id"));
-            submission.setUserName(doc.getString("userName"));
-            submission.setTitle(doc.getString("title"));
-            submission.setTitleSlug(doc.getString("titleSlug"));
-            submission.setTimestamp(doc.getDate("timestamp"));
-            submission.setLanguage(doc.getString("language"));
-
-            results.add(submission);
-        }
-
-        return results;
     }
 
     public List<Submission> findUniqueProblemsInRange(
@@ -107,16 +81,7 @@ public class SubmissionRepository {
         );
 
         for (Document doc : collection.aggregate(pipeline)) {
-
-            Submission submission = new Submission();
-            submission.setId(doc.getObjectId("_id"));
-            submission.setUserName(doc.getString("userName"));
-            submission.setTitle(doc.getString("title"));
-            submission.setTitleSlug(doc.getString("titleSlug"));
-            submission.setTimestamp(doc.getDate("timestamp"));
-            submission.setLanguage(doc.getString("language"));
-
-            results.add(submission);
+            results.add(mapDocumentToSubmission(doc));
         }
 
         return results;
@@ -136,21 +101,20 @@ public class SubmissionRepository {
                 .skip(skip)
                 .limit(size)) {
 
-            Submission submission = new Submission();
-            submission.setId(doc.getObjectId("_id"));
-            submission.setUserName(doc.getString("userName"));
-            submission.setTitle(doc.getString("title"));
-            submission.setTitleSlug(doc.getString("titleSlug"));
-            submission.setTimestamp(doc.getDate("timestamp"));
-            submission.setLanguage(doc.getString("language"));
-
-            results.add(submission);
+            results.add(mapDocumentToSubmission(doc));
         }
 
         return results;
     }
 
-    public long countByUser(String userName) {
-        return collection.countDocuments(eq("userName", userName));
+    private Submission mapDocumentToSubmission(Document doc) {
+        Submission submission = new Submission();
+        submission.setId(doc.getObjectId("_id"));
+        submission.setUserName(doc.getString("userName"));
+        submission.setTitle(doc.getString("title"));
+        submission.setTitleSlug(doc.getString("titleSlug"));
+        submission.setTimestamp(doc.getDate("timestamp"));
+        submission.setLanguage(doc.getString("language"));
+        return submission;
     }
 }

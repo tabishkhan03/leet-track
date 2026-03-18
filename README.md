@@ -54,25 +54,43 @@ As long as you don't solve more than 20 problems in a single hour (very unlikely
 ## 🏗️ Architecture Overview
 
 ```
-                   ┌─────────────────────────────────────────────┐
-                   │              LeetTrack Server                │
-                   │                                             │
-  Client/Postman   │   AppRoutes                                 │
-  ────────────►    │   ├─ /health          → HealthController    │
-                   │   ├─ /users/register  → UserController      │
-                   │   ├─ /users/sync      → SyncController      │
-                   │   ├─ /dashboard       → DashboardController │
-                   │   └─ /revision        → RevisionController  │
-                   │                                             │
-                   │   Scheduler (every 1 hour)                  │
-                   │   └─ Syncs all active users automatically   │
-                   │                                             │
-                   │   Services → Repositories → MongoDB         │
-                   └─────────────────────────────────────────────┘
-                                        │
-                                        ▼ GraphQL API
-                              https://leetcode.com/graphql
+                   ┌──────────────────────────────────────────────────┐
+                   │                LeetTrack Server                  │
+                   │                                                  │
+  Client/Postman   │  AppRoutes                                       │
+  ────────────►    │  ├─ GET  /health          → HealthController     │
+                   │  ├─ POST /users/register  → UserController       │
+                   │  ├─ POST /users/sync      → SyncController       │
+                   │  ├─ POST /dashboard       → DashboardController  │
+                   │  └─ POST /revision        → RevisionController   │
+                   │                                                  │
+                   │  BaseController (shared response handling)       │
+                   │                                                  │
+                   │  Controllers → Services → Repositories → MongoDB │
+                   │                    ↘                              │
+                   │               LeetCodeApiClient                  │
+                   │                    ↘                              │
+                   │            LeetCode GraphQL API                  │
+                   │                                                  │
+                   │  Scheduler (every 1 hour)                        │
+                   │  └─ Syncs all active users automatically         │
+                   └──────────────────────────────────────────────────┘
 ```
+
+### Dependency Graph
+
+```
+UserController       → UserService       → UserRepository
+SyncController       → SubmissionService  → SubmissionRepository
+DashboardController  → DashboardService   → SubmissionService  → SubmissionRepository
+RevisionController   → RevisionService    → SubmissionService  → SubmissionRepository
+
+UserService uses LeetCodeApiClient for username validation
+SubmissionService uses LeetCodeApiClient for fetching submissions
+Scheduler → UserService + SubmissionService
+```
+
+> **Design Principle**: Services depend on other **services**, never on another service's repository directly. All LeetCode API calls go through the shared `LeetCodeApiClient`.
 
 ---
 
@@ -101,12 +119,15 @@ leettrack/
     └── main/
         └── java/
             └── com/tabish/leettrack/
-                ├── Main.java                        # Entry point — wires everything together
+                ├── Main.java                        # Entry point — DI wiring + server startup
                 ├── config/
                 │   └── MongoConfig.java             # MongoDB connection setup
+                ├── client/
+                │   └── LeetCodeApiClient.java       # Shared HTTP client for all LeetCode API calls
                 ├── routes/
                 │   └── AppRoutes.java               # Maps URL paths to controllers
                 ├── controllers/
+                │   ├── BaseController.java          # Abstract base with shared response helpers
                 │   ├── HealthController.java        # GET /health
                 │   ├── UserController.java          # POST /users/register
                 │   ├── SyncController.java          # POST /users/sync
@@ -114,13 +135,14 @@ leettrack/
                 │   └── RevisionController.java      # POST /revision
                 ├── service/
                 │   ├── UserService.java             # User registration + LeetCode validation
-                │   ├── SubmissionService.java       # Fetches & stores submissions from API
-                │   ├── RevisionService.java         # Date-range problem filtering
-                │   └── DashboardService.java
+                │   ├── SubmissionService.java       # Syncs, stores & queries submissions
+                │   ├── DashboardService.java        # Paginated submission retrieval
+                │   └── RevisionService.java         # Date-range problem filtering
                 ├── repository/
                 │   ├── UserRepository.java          # MongoDB CRUD for users
                 │   └── SubmissionRepository.java    # MongoDB CRUD + aggregations for submissions
                 ├── model/
+                │   ├── ApiResponse.java             # Generic response wrapper (status, message, data)
                 │   ├── User.java                    # User entity
                 │   ├── Submission.java              # Submission entity
                 │   └── RegisterStatus.java          # Enum: CREATED | ALREADY_EXISTS | INVALID_USERNAME
@@ -149,11 +171,9 @@ Before running LeetTrack, make sure you have the following installed:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/your-username/leettrack.git
-cd leettrack
+git clone https://github.com/tabishkhan03/leet-track.git
+cd leet-track
 ```
-
-> 💡 Replace `your-username` with the actual GitHub username if this repo is hosted remotely.
 
 ---
 
@@ -223,7 +243,7 @@ This will create a JAR file in the `target/` directory.
 # Using Maven directly
 mvn exec:java -Dexec.mainClass="com.tabish.leettrack.Main"
 
-# OR run the built JAR (replace X.X with your version)
+# OR run the built JAR
 java -jar target/leettrack-1.0-SNAPSHOT.jar
 ```
 
@@ -231,8 +251,8 @@ You should see:
 
 ```
 LeetTrack backend starting...
-Server running on port: 8080
 Scheduler running...
+Server running on port: 8080
 ```
 
 ✅ **The server is live at `http://localhost:8080`**
@@ -241,7 +261,15 @@ Scheduler running...
 
 ## 📡 API Reference
 
-All endpoints accept and return **JSON**. All write endpoints use the **POST** method.
+All endpoints accept and return **JSON** using a standardized response format:
+
+```json
+{
+  "status": "success" | "error",
+  "message": "Human-readable message",
+  "data": <optional payload>
+}
+```
 
 ---
 
@@ -253,9 +281,9 @@ Verify the server is running.
 GET /health
 ```
 
-**Response:**
+**Response** `200`:
 ```json
-{ "status": "ok" }
+{ "status": "success", "message": "UP" }
 ```
 
 ---
@@ -281,11 +309,11 @@ Content-Type: application/json
 
 **Responses:**
 
-| Status | Response |
+| Status Code | Response |
 |---|---|
-| `200` | `{ "status": "success", "message": "User registered" }` |
-| `200` | `{ "status": "error", "message": "User already registered" }` |
-| `200` | `{ "status": "error", "message": "Invalid LeetCode username" }` |
+| `201` | `{ "status": "success", "message": "User registered" }` |
+| `409` | `{ "status": "error", "message": "User already registered" }` |
+| `400` | `{ "status": "error", "message": "Invalid LeetCode username" }` |
 
 ---
 
@@ -305,7 +333,7 @@ Content-Type: application/json
 }
 ```
 
-**Response:**
+**Response** `200`:
 ```json
 { "status": "success", "message": "Manual sync completed" }
 ```
@@ -330,19 +358,24 @@ Content-Type: application/json
 }
 ```
 
-**Response:**
+> `page` defaults to `1` and `size` defaults to `20` if omitted.
+
+**Response** `200`:
 ```json
-[
-  {
-    "id": "...",
-    "userName": "your_leetcode_username",
-    "title": "Two Sum",
-    "titleSlug": "two-sum",
-    "timestamp": "2024-01-15T10:30:00.000+00:00",
-    "language": "java"
-  },
-  ...
-]
+{
+  "status": "success",
+  "message": "Submissions retrieved",
+  "data": [
+    {
+      "id": "...",
+      "userName": "your_leetcode_username",
+      "title": "Two Sum",
+      "titleSlug": "two-sum",
+      "timestamp": "2024-01-15T10:30:00.000+00:00",
+      "language": "java"
+    }
+  ]
+}
 ```
 
 ---
@@ -367,9 +400,9 @@ Content-Type: application/json
 }
 ```
 
-> **Date format:** `yyyy-MM-dd`
+> **Date format:** `yyyy-MM-dd`. `page` defaults to `1` and `size` defaults to `20` if omitted.
 
-**Response:** Same structure as `/dashboard` — a JSON array of unique submissions.
+**Response** `200`: Same structure as `/dashboard` — an `ApiResponse` with a `data` array of unique submissions.
 
 ---
 
@@ -379,9 +412,9 @@ Content-Type: application/json
 
 When the server starts, a background `ScheduledExecutorService` kicks in and runs **every hour**:
 
-1. Fetches all **active users** from the `users` collection.
-2. For each user, sends a GraphQL request to `https://leetcode.com/graphql` to fetch their recent accepted submissions.
-3. Compares each submission's **timestamp** against the user's stored `lastSyncedAt` field.
+1. Fetches all **active users** via `UserService`.
+2. For each user, the `LeetCodeApiClient` sends a GraphQL request to fetch their recent accepted submissions.
+3. `SubmissionService` compares each submission's **timestamp** against the user's stored `lastSyncedAt` field.
 4. Saves only **new** submissions (those submitted *after* the last sync time) into the `submissions` collection.
 5. Updates `lastSyncedAt` to the newest submission's timestamp.
 6. Waits **1.5 seconds** between users to respect LeetCode's rate limits.

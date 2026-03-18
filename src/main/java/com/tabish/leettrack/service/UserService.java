@@ -1,41 +1,40 @@
 package com.tabish.leettrack.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.tabish.leettrack.client.LeetCodeApiClient;
 import com.tabish.leettrack.model.RegisterStatus;
 import com.tabish.leettrack.model.User;
 import com.tabish.leettrack.repository.UserRepository;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.util.Date;
+import java.util.List;
 
 public class UserService {
 
-    UserRepository userRepository;
-    SubmissionService submissionService;
+    private final UserRepository userRepository;
+    private final LeetCodeApiClient leetCodeApiClient;
 
-    public UserService(UserRepository userRepository, SubmissionService submissionService) {
+    // Set after construction to break circular dependency with SubmissionService
+    private SubmissionService submissionService;
+
+    public UserService(UserRepository userRepository, LeetCodeApiClient leetCodeApiClient) {
         this.userRepository = userRepository;
+        this.leetCodeApiClient = leetCodeApiClient;
+    }
+
+    public void setSubmissionService(SubmissionService submissionService) {
         this.submissionService = submissionService;
     }
 
     public RegisterStatus registerUser(String userName) throws IOException, InterruptedException {
-        System.out.println("register user fucntion "+userName);
+
         User existingUser = userRepository.findByUserName(userName);
-        System.out.println("existing user "+existingUser);
 
         if (existingUser != null) {
             return RegisterStatus.ALREADY_EXISTS;
         }
-        System.out.println("existing user "+existingUser);
 
-        boolean isValid = validateLeetCodeUser(userName);
-        System.out.println("Valid Leetcode user "+isValid);
+        boolean isValid = leetCodeApiClient.validateUser(userName);
 
         if (!isValid) {
             return RegisterStatus.INVALID_USERNAME;
@@ -48,37 +47,34 @@ public class UserService {
 
         userRepository.saveUser(newUser);
 
+        // Trigger initial sync after registration
         submissionService.syncSubmissions(userName);
 
         return RegisterStatus.CREATED;
     }
 
-    private boolean validateLeetCodeUser(String userName) throws IOException, InterruptedException {
+    /**
+     * Looks up a user by username. Throws if not found.
+     */
+    public User getUserOrThrow(String userName) {
+        User user = userRepository.findByUserName(userName);
+        if (user == null) {
+            throw new RuntimeException("User not registered");
+        }
+        return user;
+    }
 
-        String url = "https://leetcode.com/graphql";
+    /**
+     * Returns all users with isActive = true.
+     */
+    public List<User> getAllActiveUsers() {
+        return userRepository.getAllActiveUsers();
+    }
 
-        HttpClient client = HttpClient.newHttpClient();
-        ObjectMapper mapper = new ObjectMapper();
-
-        ObjectNode rootNode = mapper.createObjectNode();
-
-        rootNode.put("query", "query getUser($username: String!) { " + "matchedUser(username: $username) { username } }");
-
-        ObjectNode variables = mapper.createObjectNode();
-        variables.put("username", userName);
-
-        rootNode.set("variables", variables);
-
-        String requestBody = mapper.writeValueAsString(rootNode);
-
-        HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).header("Content-Type", "application/json").header("Referer", "https://leetcode.com").header("User-Agent", "Mozilla/5.0").POST(HttpRequest.BodyPublishers.ofString(requestBody)).build();
-
-        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-
-        JsonNode root = mapper.readTree(response.body());
-
-        JsonNode matchedUser = root.path("data").path("matchedUser");
-
-        return !matchedUser.isMissingNode() && !matchedUser.isNull();
+    /**
+     * Updates the lastSyncedAt timestamp for a user.
+     */
+    public void updateLastSyncedAt(String userName, Date date) {
+        userRepository.updateLastSyncedAt(userName, date);
     }
 }

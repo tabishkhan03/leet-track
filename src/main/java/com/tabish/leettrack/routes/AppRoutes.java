@@ -8,8 +8,9 @@ public class AppRoutes {
 
     public static void registerRoutes(
             HttpServer server,
-            SubmissionService submissionService,
             UserService userService,
+            SubmissionService submissionService,
+            DashboardService dashboardService,
             RevisionService revisionService
     ) {
 
@@ -21,10 +22,10 @@ public class AppRoutes {
         server.createContext("/users/sync",
                 new SyncController(submissionService));
 
+        server.createContext("/dashboard",
+                new DashboardController(dashboardService));
+
         server.createContext("/revision",
                 new RevisionController(revisionService));
-
-        server.createContext("/dashboard",
-                new DashboardController(submissionService));
     }
 }
